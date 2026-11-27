@@ -344,6 +344,115 @@ def build_remote_post(it):
             f"#Remote #عن_بعد #وظائف #Jobs")
 
 
+# ---------- Official company career-board APIs (free, public, meant for embedding) ----------
+def parse_ts(v):
+    try:
+        v = (v or "").replace("Z", "+00:00")
+        d = datetime.fromisoformat(v)
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except Exception:
+        return datetime.now(timezone.utc)
+
+
+def collect_company_boards(cfg, state, stats):
+    items = []
+    for b in cfg.get("company_boards", []):
+        if not b.get("enabled", True):
+            continue
+        kind, bid, comp = b["type"], b["id"], b.get("name", b["id"])
+        try:
+            if kind == "greenhouse":
+                data = json.loads(http_get(f"https://boards-api.greenhouse.io/v1/boards/{bid}/jobs"))
+                for j in data.get("jobs", []):
+                    items.append({"key": f"gh:{bid}:{j['id']}", "ats": True, "title": j["title"], "company": comp,
+                                  "location": (j.get("location") or {}).get("name", ""), "link": j["absolute_url"],
+                                  "ts": parse_ts(j.get("first_published") or j.get("updated_at")),
+                                  "label": f"{comp} Careers", "url": j["absolute_url"], "default": b.get("country")})
+            elif kind == "workable":
+                data = json.loads(http_get(f"https://apply.workable.com/api/v1/widget/accounts/{bid}"))
+                for j in data.get("jobs", []):
+                    loc = ", ".join(x for x in [j.get("city"), j.get("country")] if x)
+                    items.append({"key": f"wk:{bid}:{j['shortcode']}", "ats": True, "title": j["title"], "company": comp,
+                                  "location": loc, "link": j.get("url") or j.get("shortlink"),
+                                  "ts": parse_ts(j.get("published_on") or j.get("created_at")),
+                                  "label": f"{comp} Careers", "url": j.get("url") or j.get("shortlink"),
+                                  "default": b.get("country")})
+            elif kind == "ashby":
+                data = json.loads(http_get(f"https://api.ashbyhq.com/posting-api/job-board/{bid}"))
+                for j in data.get("jobs", []):
+                    if not j.get("isListed", True):
+                        continue
+                    addr = ((j.get("address") or {}).get("postalAddress") or {}).get("addressCountry", "")
+                    loc = ", ".join(x for x in [j.get("location"), addr] if x)
+                    items.append({"key": f"ab:{bid}:{j['id']}", "ats": True, "title": j["title"], "company": comp,
+                                  "location": loc, "link": j["jobUrl"], "ts": parse_ts(j.get("publishedAt")),
+                                  "label": f"{comp} Careers", "url": j["jobUrl"], "default": b.get("country")})
+        except Exception as e:
+            stats["errors"].append(f"board {kind}/{bid}: {e}")
+        time.sleep(0.3)
+    return items
+
+
+def build_ats_post(it, codes):
+    esc = lambda x, quote=False: html.escape(x, quote=quote)
+    parts = [f"{flags(codes)} <b>{esc(it['title'])}</b>",
+             f"🏢 {esc(it['company'])}\n📍 {esc(it['location'] or '-')}",
+             f'🔗 <a href="{esc(it["link"], quote=True)}">رابط التقديم الرسمي</a>\n'
+             f'📢 المصدر: <a href="{esc(it["url"], quote=True)}">{esc(it["label"])}</a>',
+             hashtags(codes) + " #وظائف #Jobs"]
+    footer = os.environ.get("FOOTER_TEXT", "").strip()
+    if footer:
+        parts.append(esc(footer))
+    return "\n\n".join(parts)
+
+
+# ---------- Optional: JSearch (RapidAPI). Free plan = ~200 requests/month, so we ration it. ----------
+JSEARCH_QUERIES = [("sa", "Saudi Arabia", "SA"), ("ae", "United Arab Emirates", "AE"), ("eg", "Egypt", "EG"),
+                   ("kw", "Kuwait", "KW"), ("qa", "Qatar", "QA"), ("bh", "Bahrain", "BH"),
+                   ("jo", "Jordan", "JO"), ("ly", "Libya", "LY")]
+
+
+def collect_jsearch(cfg, state, stats):
+    key = os.environ.get("JSEARCH_API_KEY", "")
+    conf = cfg.get("jsearch", {})
+    if not key or not conf.get("enabled", False):
+        return []
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    js = state.setdefault("jsearch", {"month": month, "used": 0, "last": "", "idx": 0})
+    if js["month"] != month:
+        js.update({"month": month, "used": 0})
+    if js["used"] >= conf.get("monthly_budget", 180):
+        return []
+    last = parse_ts(js["last"]) if js["last"] else datetime(2000, 1, 1, tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - last < timedelta(hours=conf.get("min_hours_between_calls", 4)):
+        return []
+    code, country, cc = JSEARCH_QUERIES[js["idx"] % len(JSEARCH_QUERIES)]
+    js["idx"] += 1
+    js["last"] = datetime.now(timezone.utc).isoformat()
+    js["used"] += 1
+    items = []
+    try:
+        q = urllib.parse.urlencode({"query": f"jobs in {country}", "country": code, "date_posted": "today",
+                                    "page": "1", "num_pages": "1"})
+        req = urllib.request.Request("https://jsearch.p.rapidapi.com/search?" + q, headers={
+            "X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com", "User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode())
+        for j in data.get("data", [])[: conf.get("max_per_call", 8)]:
+            loc = ", ".join(x for x in [j.get("job_city"), j.get("job_country")] if x)
+            link = j.get("job_apply_link") or ""
+            if not link:
+                continue
+            items.append({"key": "js:" + str(j.get("job_id")), "ats": True, "title": j.get("job_title", ""),
+                          "company": j.get("employer_name", ""), "location": loc or country, "link": link,
+                          "ts": parse_ts(j.get("job_posted_at_datetime_utc")),
+                          "label": "JSearch" + (f" / {j['job_publisher']}" if j.get("job_publisher") else ""),
+                          "url": link, "default": cc})
+    except Exception as e:
+        stats["errors"].append(f"jsearch: {e}")
+    return items
+
+
 # ---------- state ----------
 def load_state():
     try:
@@ -368,6 +477,11 @@ def make_message(it):
     """Return (message, fingerprint) for an item, or None if it should not be posted."""
     if it.get("remote"):
         return build_remote_post(it), fingerprint(it["title"])
+    if it.get("ats"):
+        codes = detect_countries(it["location"], None) or detect_countries(it["title"] + " " + it["location"], it.get("default"))
+        if not codes or any(re.search(p, norm(it["title"])) for p in SCAM_PATTERNS):
+            return None
+        return build_ats_post(it, codes), fingerprint(it["title"] + it["company"] + it["location"])
     if not is_job(it["text"]):
         return None
     codes = detect_countries(it["text"], it.get("default"))
@@ -438,7 +552,8 @@ def main():
     remote_max = cfg.get("remote_max_per_run", 2)
     now = datetime.now(timezone.utc)
 
-    items = collect_telegram(cfg, state, stats) + collect_remote(cfg, state, stats)
+    items = (collect_telegram(cfg, state, stats) + collect_remote(cfg, state, stats)
+             + collect_company_boards(cfg, state, stats) + collect_jsearch(cfg, state, stats))
     seen_ids, seen_hashes = set(state["ids"]), set(state["hashes"])
     items.sort(key=lambda i: i["ts"])
     log(f"fetched {len(items)} items, errors: {stats['errors'][:5]}")
@@ -474,19 +589,10 @@ def main():
                 continue
             if not REMOTE_OK_REGION.search(it.get("region") or ""):
                 state["ids"].append(it["key"]); continue   # e.g. "USA only"
-            msg = build_remote_post(it)
-            fp = fingerprint(it["title"])
-        else:
-            if not is_job(it["text"]):
-                state["ids"].append(it["key"]); continue
-            codes = detect_countries(it["text"], it.get("default"))
-            if not codes:
-                state["ids"].append(it["key"]); continue
-            fp = fingerprint(it["text"])
-            body = clean_body(it["text"])
-            if len(body) < 20:
-                state["ids"].append(it["key"]); continue
-            msg = build_post(body, codes, pick_apply_url(it["text"], it["urls"]), it["label"], it["url"])
+        r = make_message(it)
+        if not r:
+            state["ids"].append(it["key"]); continue
+        msg, fp = r
         if fp in seen_hashes:
             state["ids"].append(it["key"]); continue
 
