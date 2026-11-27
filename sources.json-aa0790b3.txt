@@ -1,0 +1,132 @@
+{
+ "max_age_hours": 24,
+ "max_posts_per_run": 12,
+ "remote_max_per_run": 2,
+ "remote": {
+  "weworkremotely": true,
+  "jobicy": true,
+  "remoteok": true
+ },
+ "telegram_channels": [
+  {
+   "username": "cd4cd",
+   "country": "SA",
+   "enabled": true
+  },
+  {
+   "username": "jobs4ksa",
+   "country": "SA",
+   "enabled": true
+  },
+  {
+   "username": "hrgksa",
+   "country": "SA",
+   "enabled": true
+  },
+  {
+   "username": "kingdomjobss",
+   "country": "SA",
+   "enabled": true
+  },
+  {
+   "username": "ewdifh",
+   "country": "SA",
+   "enabled": true
+  },
+  {
+   "username": "Jobz_sa",
+   "country": "SA",
+   "enabled": true
+  },
+  {
+   "username": "wzayeftuday",
+   "country": "SA",
+   "enabled": true
+  },
+  {
+   "username": "saudia_jobs",
+   "country": "SA",
+   "enabled": true
+  },
+  {
+   "username": "Gulfjobcareers",
+   "country": null,
+   "enabled": true
+  },
+  {
+   "username": "MenaJobsTech",
+   "country": null,
+   "enabled": true
+  },
+  {
+   "username": "careersgulf",
+   "country": null,
+   "enabled": true
+  },
+  {
+   "username": "jobsforgulf",
+   "country": null,
+   "enabled": true
+  },
+  {
+   "username": "qatar_jobs",
+   "country": "QA",
+   "enabled": true
+  },
+  {
+   "username": "KuwaitiJobs",
+   "country": "KW",
+   "enabled": true
+  },
+  {
+   "username": "wazayifalkuayt",
+   "country": "KW",
+   "enabled": true
+  },
+  {
+   "username": "wazaf_eg",
+   "country": "EG",
+   "enabled": true
+  },
+  {
+   "username": "wzzff_jobs_egypt",
+   "country": "EG",
+   "enabled": true
+  },
+  {
+   "username": "AfdlJobs",
+   "country": "EG",
+   "enabled": true
+  },
+  {
+   "username": "Engineering_Jobs19",
+   "country": "EG",
+   "enabled": true
+  },
+  {
+   "username": "JobJordan",
+   "country": "JO",
+   "enabled": true
+  },
+  {
+   "username": "babrezkwazaef",
+   "country": "JO",
+   "enabled": true
+  },
+  {
+   "username": "forsa_jobs_jo",
+   "country": "JO",
+   "enabled": true
+  },
+  {
+   "username": "Wathaeefjobs",
+   "country": "JO",
+   "enabled": true
+  },
+  {
+   "username": "wadaeflibya",
+   "country": "LY",
+   "enabled": true
+  }
+ ]
+}
