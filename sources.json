@@ -131,5 +131,55 @@
  ],
  "backfill_per_source": 3,
  "backfill_max_total": 40,
- "backfill_max_age_hours": 72
+ "backfill_max_age_hours": 72,
+ "company_boards": [
+  {
+   "type": "greenhouse",
+   "id": "careem",
+   "name": "Careem",
+   "enabled": true
+  },
+  {
+   "type": "greenhouse",
+   "id": "tamara",
+   "name": "Tamara",
+   "enabled": true
+  },
+  {
+   "type": "workable",
+   "id": "foodics",
+   "name": "Foodics",
+   "enabled": true
+  },
+  {
+   "type": "workable",
+   "id": "salla",
+   "name": "Salla",
+   "enabled": true
+  },
+  {
+   "type": "workable",
+   "id": "lucidya",
+   "name": "Lucidya",
+   "enabled": true
+  },
+  {
+   "type": "workable",
+   "id": "cequens",
+   "name": "CEQUENS",
+   "enabled": true
+  },
+  {
+   "type": "ashby",
+   "id": "thndr",
+   "name": "Thndr",
+   "enabled": true
+  }
+ ],
+ "jsearch": {
+  "enabled": false,
+  "monthly_budget": 180,
+  "min_hours_between_calls": 4,
+  "max_per_call": 8
+ }
 }
