@@ -364,6 +364,66 @@ def save_state(s):
         json.dump(s, f, ensure_ascii=False)
 
 
+def make_message(it):
+    """Return (message, fingerprint) for an item, or None if it should not be posted."""
+    if it.get("remote"):
+        return build_remote_post(it), fingerprint(it["title"])
+    if not is_job(it["text"]):
+        return None
+    codes = detect_countries(it["text"], it.get("default"))
+    if not codes:
+        return None
+    body = clean_body(it["text"])
+    if len(body) < 20:
+        return None
+    msg = build_post(body, codes, pick_apply_url(it["text"], it["urls"]), it["label"], it["url"])
+    return msg, fingerprint(it["text"])
+
+
+def send_post(msg):
+    if DRY_RUN:
+        log("-----\n" + msg)
+        return True
+    res = tg_api("sendMessage", {"chat_id": CHAT_ID, "text": msg, "parse_mode": "HTML",
+                                 "disable_web_page_preview": "true"})
+    time.sleep(3.2)
+    return bool(res and res.get("ok"))
+
+
+def run_backfill(items, state, cfg):
+    """One-time: post the latest N valid jobs per source, even if already marked seen."""
+    n = int(cfg.get("backfill_per_source", 0))
+    total_cap = int(cfg.get("backfill_max_total", 40))
+    age = timedelta(hours=cfg.get("backfill_max_age_hours", 72))
+    now = datetime.now(timezone.utc)
+    seen_hashes = set(state["hashes"])
+    picked, per = [], {}
+    for it in sorted(items, key=lambda i: i["ts"], reverse=True):
+        if it.get("remote") or now - it["ts"] > age:
+            continue
+        lab = it["label"]
+        if per.get(lab, 0) >= n:
+            continue
+        r = make_message(it)
+        if not r or r[1] in seen_hashes:
+            continue
+        seen_hashes.add(r[1])
+        per[lab] = per.get(lab, 0) + 1
+        picked.append((it, r[0], r[1]))
+        if len(picked) >= total_cap:
+            break
+    picked.sort(key=lambda x: x[0]["ts"])
+    log(f"backfill: posting {len(picked)} jobs from {len(per)} sources")
+    for it, msg, fp in picked:
+        if not send_post(msg):
+            notify_admin("⚠️ التعبئة الأولية وقفت بسبب خطأ إرسال. هتكمل في التشغيل الجاي.")
+            return False
+        state["ids"].append(it["key"]); state["hashes"].append(fp)
+    state["backfilled"] = True
+    notify_admin(f"✅ التعبئة الأولية خلصت: {len(picked)} وظيفة اتنشرت. اتقفلت تلقائيا ومش هتتكرر.")
+    return True
+
+
 def main():
     with open(CONFIG_FILE, encoding="utf8") as f:
         cfg = json.load(f)
@@ -383,14 +443,22 @@ def main():
     items.sort(key=lambda i: i["ts"])
     log(f"fetched {len(items)} items, errors: {stats['errors'][:5]}")
 
+    backfill_due = int(cfg.get("backfill_per_source", 0)) > 0 and not state.get("backfilled")
     if first_run:
         for it in items:
             state["ids"].append(it["key"])
+        if not backfill_due:
+            if not DRY_RUN:
+                save_state(state)
+            notify_admin(f"✅ البوت اشتغل لأول مرة. تم تسجيل {len(items)} منشور قديم بدون نشر. من الدورة الجاية هينشر الجديد فقط.")
+            log("first run: baseline saved, nothing posted")
+            return
+        seen_ids = set(state["ids"])
+    if backfill_due:
+        run_backfill(items, state, cfg)
         if not DRY_RUN:
             save_state(state)
-        notify_admin(f"✅ البوت اشتغل لأول مرة. تم تسجيل {len(items)} منشور قديم بدون نشر. من الدورة الجاية هينشر الجديد فقط.")
-        log("first run: baseline saved, nothing posted")
-        return
+        return                                      # normal posting resumes next run
 
     posted = remote_posted = 0
     for it in items:
