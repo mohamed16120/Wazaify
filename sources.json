@@ -128,5 +128,8 @@
    "country": "LY",
    "enabled": true
   }
- ]
+ ],
+ "backfill_per_source": 3,
+ "backfill_max_total": 40,
+ "backfill_max_age_hours": 72
 }
